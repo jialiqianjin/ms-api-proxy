@@ -32,15 +32,17 @@ async def text_stream_generator(payload):
         "Authorization": f"Bearer {MS_KEY}",
         "Content-Type": "application/json"
     }
+    # 修正：魔搭API正确域名 dashscope.aliyuncs.com
     async with httpx.AsyncClient(timeout=110.0) as client:
         async with client.stream(
             "POST",
-            "https://modelscope.cn/api/v1/services/aigc/text-generation/generation",
+            "https://dashscope.aliyuncs.com/api/v1/services/aigc/text-generation/generation",
             json=payload,
             headers=headers
         ) as res:
             async for chunk in res.aiter_bytes():
-                yield chunk.decode("utf-8")
+                # 修复SSE流式协议，必须拼接data前缀，前端才能正常解析
+                yield f"data: {chunk.decode('utf-8')}\n\n"
 
 @app.post("/v1/chat/completions", dependencies=[Depends(auth_verify)])
 async def chat_stream(body: dict = Body(...)):
@@ -49,7 +51,8 @@ async def chat_stream(body: dict = Body(...)):
         "input": {"messages": body.get("messages", [])},
         "parameters": {
             "max_tokens": 1000,
-            "stream": True
+            "stream": True,
+            "result_format": "message"
         }
     }
     return StreamingResponse(
@@ -99,7 +102,7 @@ async def upload_image_chat(
 
     # 4. 组装魔搭多模态图文请求体
     request_payload = {
-        "model": "qwen-vl-plus",  # 魔搭免费多模态图文模型，可替换为 qwen-vl-chat
+        "model": "qwen-vl-plus",
         "input": {
             "messages": [
                 {
@@ -113,11 +116,11 @@ async def upload_image_chat(
         },
         "parameters": {
             "max_tokens": 1000,
-            "stream": False  # 图文模型默认非流式，需要流式可改为 True
+            "stream": False
         }
     }
 
-    # 5. 请求魔搭多模态 API
+    # 5. 请求魔搭多模态 API（修正官方域名）
     headers = {
         "Authorization": f"Bearer {MS_KEY}",
         "Content-Type": "application/json"
@@ -125,7 +128,7 @@ async def upload_image_chat(
     try:
         async with httpx.AsyncClient(timeout=110.0) as client:
             resp = await client.post(
-                url="https://modelscope.cn/api/v1/services/multi-modal-messages/generation",
+                url="https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation",
                 json=request_payload,
                 headers=headers
             )
